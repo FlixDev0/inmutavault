@@ -1,0 +1,10 @@
+.env
+.git
+.gitignore
+target
+*.md
+mc.exe
+.idea
+.mvn
+mvnw
+mvnw.cmd
