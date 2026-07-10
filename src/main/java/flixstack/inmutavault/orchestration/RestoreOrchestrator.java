@@ -1,5 +1,6 @@
 package flixstack.inmutavault.orchestration;
 
+import flixstack.inmutavault.config.SecretResolver;
 import flixstack.inmutavault.encryption.AesStreamCipher;
 import flixstack.inmutavault.extraction.MySqlRestoreExecutor;
 import flixstack.inmutavault.storage.MinioDownloader;
@@ -12,7 +13,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
 import javax.crypto.CipherInputStream;
 import javax.crypto.SecretKey;
-import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.util.Base64;
@@ -45,13 +45,17 @@ public class RestoreOrchestrator {
     @Value("${minio.bucket}")
     private String minioBucket;
 
-    @Value("${backup.aes-key-base64}")
-    private String aesKeyBase64;
+    private final SecretResolver secretResolver;
+
+    public RestoreOrchestrator(SecretResolver secretResolver) {
+        this.secretResolver = secretResolver;
+    }
 
     public void runRestore(String objectKey) throws Exception {
         log.info("Starting restore process for object key: {}", objectKey);
 
-        SecretKey secretKey = AesStreamCipher.generateKeyFromBytes(Base64.getDecoder().decode(aesKeyBase64));
+        SecretKey secretKey = AesStreamCipher.generateKeyFromBytes(Base64.getDecoder()
+                .decode(secretResolver.resolveAesKeyBase64()));
         MinioDownloader downloader = new MinioDownloader(minioEndpoint, minioAccessKey, minioSecretKey, minioBucket);
 
         // --- Step 1: download the FULL ciphertext into memory/temp buffer,

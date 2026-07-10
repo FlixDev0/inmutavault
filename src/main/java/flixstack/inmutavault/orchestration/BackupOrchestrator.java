@@ -1,5 +1,6 @@
 package flixstack.inmutavault.orchestration;
 
+import flixstack.inmutavault.config.SecretResolver;
 import flixstack.inmutavault.encryption.AesStreamCipher;
 import flixstack.inmutavault.encryption.HashingDigestStream;
 import flixstack.inmutavault.extraction.MySqlDumpExtractor;
@@ -59,10 +60,11 @@ public class BackupOrchestrator {
     @Value("${minio.bucket}")
     private String minioBucket;
 
-    // Encryption configuration
-    @Value("${backup.aes-key-base64}")
-    private String aesKeyBase64;
+    private final SecretResolver secretResolver;
 
+    public BackupOrchestrator(SecretResolver secretResolver) {
+        this.secretResolver = secretResolver;
+    }
     /**
      * Public entry point. Wraps the actual backup logic with a hard timeout,
      * so that any hang in the pipeline (network issues, DNS resolution
@@ -98,7 +100,8 @@ public class BackupOrchestrator {
         String objectKey = buildObjectKey();
         log.info("Starting backup process. Target object key: {}", objectKey);
 
-        SecretKey secretKey = AesStreamCipher.generateKeyFromBytes(Base64.getDecoder().decode(aesKeyBase64));
+        SecretKey secretKey = AesStreamCipher.generateKeyFromBytes(Base64.getDecoder()
+                .decode(secretResolver.resolveAesKeyBase64()));
         MySqlDumpExtractor extractor = new MySqlDumpExtractor(dbContainerName, dbName, dbUser, dbPassword);
         MinioUploader uploader = new MinioUploader(minioEndpoint, minioAccessKey, minioSecretKey, minioBucket);
 
