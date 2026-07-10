@@ -73,17 +73,22 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY}
       MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY}
-      BACKUP_AES_KEY_BASE64: ${BACKUP_AES_KEY_BASE64}
       DB_CONTAINER_NAME: db-origen
       MINIO_ENDPOINT: http://minio:9000
       MINIO_BUCKET: backups-inmutables
       BACKUP_API_KEY: ${BACKUP_API_KEY}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL}
       DOCKER_HOST: tcp://docker-socket-proxy:2375
+    secrets:
+      - backup_aes_key
     ports:
       - "8080:8080"
     networks:
       - backup-net
+
+secrets:
+  backup_aes_key:
+    file: ./secrets/backup_aes_key.txt
 
 networks:
   backup-net:
