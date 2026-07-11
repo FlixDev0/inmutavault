@@ -84,6 +84,9 @@ jobs:
           mc admin policy create local-minio inmutavault-policy policy.json
           mc admin policy attach local-minio inmutavault-policy --user "$MINIO_APP_ACCESS_KEY"
 
+      - name: Make mvnw executable
+        run: chmod +x ./mvnw
+
       - name: Run tests
         run: ./mvnw test
 
