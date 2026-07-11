@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    env:
+      MYSQL_ROOT_PASSWORD: ${{ secrets.MYSQL_ROOT_PASSWORD }}
+      MYSQL_DATABASE: ${{ secrets.MYSQL_DATABASE }}
+      MYSQL_USER: ${{ secrets.MYSQL_USER }}
+      MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+      MINIO_ROOT_USER: ${{ secrets.MINIO_ROOT_USER }}
+      MINIO_ROOT_PASSWORD: ${{ secrets.MINIO_ROOT_PASSWORD }}
+      MINIO_APP_ACCESS_KEY: ${{ secrets.MINIO_APP_ACCESS_KEY }}
+      MINIO_APP_SECRET_KEY: ${{ secrets.MINIO_APP_SECRET_KEY }}
+      BACKUP_AES_KEY_BASE64: ${{ secrets.BACKUP_AES_KEY_BASE64 }}
+      BACKUP_API_KEY: ${{ secrets.BACKUP_API_KEY }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      DB_CONTAINER_NAME: db-origen
+      MINIO_ENDPOINT: http://localhost:9000
+      MINIO_BUCKET: backups-inmutables
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Start MySQL and MinIO
+        run: docker compose up -d mysql-origen minio
+
+      - name: Wait for MySQL and MinIO to be healthy
+        run: |
+          for i in {1..30}; do
+            mysql_status=$(docker inspect --format='{{.State.Health.Status}}' db-origen)
+            minio_status=$(docker inspect --format='{{.State.Health.Status}}' minio-storage)
+            if [ "$mysql_status" = "healthy" ] && [ "$minio_status" = "healthy" ]; then
+              echo "Services are healthy"
+              exit 0
+            fi
+            echo "Waiting for services... ($i/30)"
+            sleep 5
+          done
+          echo "Services did not become healthy in time"
+          exit 1
+
+      - name: Install MinIO client
+        run: |
+          curl -sSL https://dl.min.io/client/mc/release/linux-amd64/mc -o mc
+          chmod +x mc
+          sudo mv mc /usr/local/bin/mc
+
+      - name: Configure MinIO bucket with Object Locking
+        run: |
+          mc alias set local-minio http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+          mc mb --with-lock local-minio/backups-inmutables
+          mc retention set --default COMPLIANCE 30d local-minio/backups-inmutables
+          mc admin user add local-minio "$MINIO_APP_ACCESS_KEY" "$MINIO_APP_SECRET_KEY"
+          cat > policy.json << 'EOF'
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Action": ["s3:PutObject", "s3:GetObject", "s3:ListBucket"],
+                "Resource": [
+                  "arn:aws:s3:::backups-inmutables",
+                  "arn:aws:s3:::backups-inmutables/*"
+                ]
+              }
+            ]
+          }
+          EOF
+          mc admin policy create local-minio inmutavault-policy policy.json
+          mc admin policy attach local-minio inmutavault-policy --user "$MINIO_APP_ACCESS_KEY"
+
+      - name: Run tests
+        run: ./mvnw test
+
+      - name: Stop services
+        if: always()
+        run: docker compose down
